@@ -1,0 +1,21 @@
+# innrha configuration
+# Copy to ~/.config/innrha/config.yaml and fill in.
+# Env vars override these: INNRHA_USERNAME, INNRHA_PASSWORD, INNRHA_REGION,
+# INNRHA_MQTT_HOST, INNRHA_MQTT_PORT, INNRHA_MQTT_USERNAME, INNRHA_MQTT_PASSWORD.
+
+innr_username: you@example.com
+innr_password: your-innr-password
+region: eu                 # eu | us
+
+mqtt_host: localhost
+mqtt_port: 1883
+mqtt_username: null
+mqtt_password: null
+
+mqtt_topic_prefix: innr
+ha_discovery_prefix: homeassistant
+poll_interval: 5.0
+
+# Optional: pin a bulb's IP when discovery cannot find it.
+device_ips: {}
+#   <deviceId>: 192.168.1.42

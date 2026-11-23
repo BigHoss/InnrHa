@@ -1,0 +1,24 @@
+[project]
+name = "innrha"
+version = "0.1.0"
+description = "Local-first Home Assistant bridge for innr WiFi bulbs (Arnoo/AiDot platform)"
+requires-python = ">=3.11"
+dependencies = [
+    "cryptography>=42",
+    "paho-mqtt>=2.0",
+    "httpx>=0.27",
+    "pyyaml>=6",
+]
+
+[project.scripts]
+innrha = "innrha.main:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["innrha*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
