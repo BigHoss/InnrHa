@@ -15,6 +15,7 @@ from .cloud import InnrCloud
 from .config import Config
 from .crypto import device_key
 from .device import DeviceClient
+from .session import ensure_session, session_client
 
 
 class BulbSession:
@@ -65,13 +66,8 @@ class BulbSession:
 
 
 def run_daemon(config: Config, mqtt_module) -> int:
-    cloud = InnrCloud(
-        config.innr_username,
-        config.innr_password,
-        region=config.region,
-        terminal_id=config.terminal_id,
-    )
-    cloud.login()
+    cloud = session_client(config)
+    ensure_session(cloud)
     devices = cloud.get_all_devices()
     if not devices:
         print("no devices found in the innr account", flush=True)

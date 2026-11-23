@@ -20,16 +20,17 @@ from .config import Config, load_config
 from .crypto import device_key
 from .device import DeviceClient
 from .discovery import Discoverer
+from .session import ensure_session, session_client
 
 
 def _cloud(config: Config) -> InnrCloud:
-    cloud = InnrCloud(
-        config.innr_username,
-        config.innr_password,
-        region=config.region,
-        terminal_id=config.terminal_id,
-    )
-    cloud.login()
+    """Cloud client that reuses the persisted session.
+
+    A fresh login makes innr mail the account owner 'a new device logged in',
+    so the session (terminalId + tokens) is persisted and reused.
+    """
+    cloud = session_client(config)
+    ensure_session(cloud)
     return cloud
 
 
