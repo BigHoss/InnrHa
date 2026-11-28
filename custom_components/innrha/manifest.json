@@ -1,0 +1,11 @@
+{
+  "domain": "innrha",
+  "name": "innr WiFi bulbs",
+  "codeowners": ["@BigHoss"],
+  "config_flow": true,
+  "documentation": "https://github.com/BigHoss/InnrHa",
+  "issue_tracker": "https://github.com/BigHoss/InnrHa/issues",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "2026.1.0"
+}

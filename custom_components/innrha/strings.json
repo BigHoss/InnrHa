@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "innr account",
+        "description": "Log in once to fetch the bulbs' local keys. Afterwards the bulbs are controlled over the LAN and the cloud is not needed.",
+        "data": {
+          "username": "innr e-mail",
+          "password": "innr password",
+          "region": "Region"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not log in to innr. Check the credentials and region.",
+      "no_devices": "No innr bulbs found on this account."
+    },
+    "abort": {
+      "already_configured": "This innr account is already set up."
+    }
+  }
+}
