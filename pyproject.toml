@@ -1,6 +1,6 @@
 [project]
 name = "innrha"
-version = "0.1.0"
+version = "2026.1.0"
 description = "Local-first Home Assistant bridge for innr WiFi bulbs (Arnoo/AiDot platform)"
 requires-python = ">=3.11"
 dependencies = [

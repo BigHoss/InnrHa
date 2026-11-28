@@ -2,12 +2,14 @@
 
 Keeps one TCP session per bulb, publishes state to MQTT, subscribes to the
 per-device command topic and pushes HA MQTT discovery configs.
+
+Bulb IPs come from ``device_ips`` in the config when set, otherwise from LAN
+discovery. The cloud's ``ipAddress`` is not used: it reports the router.
 """
 
 from __future__ import annotations
 
 import json
-import threading
 import time
 
 from .bridge import build_discovery_payload, build_state_payload, parse_command
@@ -15,17 +17,19 @@ from .cloud import InnrCloud
 from .config import Config
 from .crypto import device_key
 from .device import DeviceClient
+from .discovery import Discoverer
 from .session import ensure_session, session_client
+
+REDISCOVER_INTERVAL = 60.0
 
 
 class BulbSession:
     """One bulb: a TCP client plus its MQTT topics."""
 
-    def __init__(self, config: Config, cloud: InnrCloud, device) -> None:
+    def __init__(self, config: Config, cloud: InnrCloud, device, ip: str | None) -> None:
         self.config = config
         self.cloud = cloud
         self.device = device
-        self.ip = config.device_ips.get(device.device_id) or device.ip_address
         prefix = config.mqtt_topic_prefix
         self.state_topic = f"{prefix}/{device.device_id}/state"
         self.command_topic = f"{prefix}/{device.device_id}/set"
@@ -34,7 +38,7 @@ class BulbSession:
             f"{config.ha_discovery_prefix}/light/innr_{device.device_id}/config"
         )
         self.client = DeviceClient(
-            ip_address=self.ip or "",
+            ip_address=ip or "",
             device_id=device.device_id,
             user_id=cloud.user_id,
             password=device.password,
@@ -42,11 +46,25 @@ class BulbSession:
         )
 
     @property
+    def ip(self) -> str:
+        return self.client.ip_address
+
+    def set_ip(self, ip: str) -> None:
+        self.client.ip_address = ip
+
+    @property
     def online(self) -> bool:
         return self.client.online
 
     def connect(self) -> bool:
-        return self.client.connect()
+        if not self.client.connect():
+            return False
+        try:
+            # The bulb sends nothing after login; ask for the full state.
+            self.client.get_attr()
+        except OSError:
+            return False
+        return True
 
     def publish_state(self, mqtt_client) -> None:
         payload = build_state_payload(self.client.state)
@@ -65,6 +83,10 @@ class BulbSession:
         mqtt_client.publish(self.discovery_topic, json.dumps(payload), qos=1, retain=True)
 
 
+def _discover(cloud: InnrCloud) -> dict[str, str]:
+    return Discoverer(cloud.user_id, timeout=5.0).run()
+
+
 def run_daemon(config: Config, mqtt_module) -> int:
     cloud = session_client(config)
     ensure_session(cloud)
@@ -72,6 +94,9 @@ def run_daemon(config: Config, mqtt_module) -> int:
     if not devices:
         print("no devices found in the innr account", flush=True)
         return 1
+
+    found = _discover(cloud)
+    last_discovery = time.monotonic()
 
     client = mqtt_module.Client(mqtt_module.CallbackAPIVersion.VERSION2)
     if config.mqtt_username:
@@ -81,10 +106,13 @@ def run_daemon(config: Config, mqtt_module) -> int:
 
     sessions: dict[str, BulbSession] = {}
     for device in devices:
-        session = BulbSession(config, cloud, device)
+        ip = config.device_ips.get(device.device_id) or found.get(device.device_id)
+        session = BulbSession(config, cloud, device, ip)
         sessions[device.device_id] = session
         session.publish_discovery(client)
         client.subscribe(session.command_topic, qos=1)
+        if not ip:
+            print(f"{device.name}: no IP yet, will retry discovery", flush=True)
         if session.connect():
             client.publish(session.availability_topic, "online", qos=1, retain=True)
             session.publish_state(client)
@@ -94,13 +122,27 @@ def run_daemon(config: Config, mqtt_module) -> int:
         if session is None:
             return
         attr = parse_command(message.payload.decode(errors="replace"))
-        if attr:
+        if not attr:
+            return
+        try:
             session.client.set_attr(attr)
+        except (OSError, ConnectionError) as exc:
+            print(f"{session.device.name}: command failed: {exc}", flush=True)
 
     client.on_message = on_message
 
     try:
         while True:
+            offline = [s for s in sessions.values() if not s.online]
+            if offline and time.monotonic() - last_discovery >= REDISCOVER_INTERVAL:
+                found = _discover(cloud)
+                last_discovery = time.monotonic()
+                for session in offline:
+                    device_id = session.device.device_id
+                    ip = config.device_ips.get(device_id) or found.get(device_id)
+                    if ip and ip != session.ip:
+                        session.set_ip(ip)
+
             for session in sessions.values():
                 if not session.online and not session.connect():
                     client.publish(session.availability_topic, "offline", qos=1, retain=True)

@@ -2,8 +2,8 @@
 
 Commands:
     dump-devices   login to the innr cloud and print the device list + secrets
-    discover       UDP broadcast discovery, print devId -> IP
-    on/off/set     control one bulb locally
+    discover       find bulbs on the LAN (encrypted unicast sweep), print devId -> IP
+    control        control one bulb locally (on / off / brightness N / JSON)
     daemon         run the MQTT bridge for Home Assistant
 """
 
@@ -14,12 +14,12 @@ import json
 import sys
 import time
 
-from .bridge import build_discovery_payload, build_state_payload, parse_command
+from .bridge import parse_command
 from .cloud import InnrCloud
 from .config import Config, load_config
 from .crypto import device_key
 from .device import DeviceClient
-from .discovery import Discoverer
+from .discovery import Discoverer, resolve_ip
 from .session import ensure_session, session_client
 
 
@@ -34,24 +34,6 @@ def _cloud(config: Config) -> InnrCloud:
     return cloud
 
 
-def _devices(config: Config) -> list:
-    cloud = _cloud(config)
-    return cloud.get_all_devices()
-
-
-def _client_for(config: Config, device) -> DeviceClient:
-    ip = config.device_ips.get(device.device_id) or device.ip_address
-    if not ip:
-        raise SystemExit(f"no IP for device {device.device_id}; add it to device_ips")
-    return DeviceClient(
-        ip_address=ip,
-        device_id=device.device_id,
-        user_id="",
-        password=device.password,
-        aes_key=device_key(device.aes_key),
-    )
-
-
 def cmd_dump_devices(config: Config, args) -> int:
     cloud = _cloud(config)
     print(f"userId: {cloud.user_id}")
@@ -63,7 +45,6 @@ def cmd_dump_devices(config: Config, args) -> int:
                     "name": device.name,
                     "model": device.model_id,
                     "mac": device.mac,
-                    "ip": device.ip_address,
                     "aes_key": device.aes_key,
                     "password": device.password,
                     "parent_id": device.parent_id,
@@ -91,9 +72,9 @@ def cmd_control(config: Config, args) -> int:
     device = devices.get(args.device_id)
     if device is None:
         raise SystemExit(f"unknown device {args.device_id}")
-    ip = config.device_ips.get(device.device_id) or device.ip_address
+    ip = resolve_ip(cloud.user_id, device.device_id, config.device_ips)
     if not ip:
-        raise SystemExit(f"no IP for device {device.device_id}")
+        raise SystemExit(f"could not find {device.device_id} on the LAN; set device_ips")
     client = DeviceClient(
         ip_address=ip,
         device_id=device.device_id,
@@ -102,15 +83,20 @@ def cmd_control(config: Config, args) -> int:
         aes_key=device_key(device.aes_key),
     )
     if not client.connect():
-        raise SystemExit(f"could not connect to {ip}:10000")
-    if args.command == "on":
+        raise SystemExit(f"could not log in to {ip}:10000: {client.last_error}")
+    command = " ".join(args.action)
+    if command == "on":
         client.turn_on(args.brightness)
-    elif args.command == "off":
+    elif command == "off":
         client.turn_off()
     else:
-        client.set_attr(parse_command(args.command) or {})
+        attr = parse_command(command)
+        if not attr:
+            raise SystemExit(f"unrecognised command: {command!r}")
+        client.set_attr(attr)
+    client.get_attr()
     time.sleep(0.5)
-    client.poll(timeout=1.0)
+    client.poll(timeout=1.5)
     print(json.dumps(client.state, indent=2))
     client.close()
     return 0
@@ -131,12 +117,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("dump-devices", help="login to the innr cloud and dump devices")
 
-    p_disc = sub.add_parser("discover", help="UDP discovery on the LAN")
+    p_disc = sub.add_parser("discover", help="find bulbs on the LAN")
     p_disc.add_argument("--timeout", type=float, default=5.0)
 
     p_ctrl = sub.add_parser("control", help="control a bulb locally")
     p_ctrl.add_argument("device_id")
-    p_ctrl.add_argument("command", help="on | off | brightness N | JSON")
+    p_ctrl.add_argument("action", nargs="+", help="on | off | brightness N | JSON")
+    p_ctrl.add_argument("--brightness", type=int, default=None, help="with 'on'")
 
     sub.add_parser("daemon", help="run the MQTT bridge")
 

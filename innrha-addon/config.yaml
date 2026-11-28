@@ -1,0 +1,21 @@
+name: innrha
+version: "2026.1.0"
+slug: innrha
+description: Local control of innr WiFi bulbs over the LAN, bridged to MQTT
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+host_network: true
+services:
+  - mqtt:need
+options:
+  innr_username: ""
+  innr_password: ""
+  region: eu
+schema:
+  innr_username: str
+  innr_password: password
+  region: list(eu|us)

@@ -28,14 +28,24 @@ Body = AES-ECB/PKCS7 of a JSON envelope, key = first 16 bytes of the device's
 `aesKey` from the cloud.
 
 ```
-login    -> {"seq","srcAddr":userId,"deviceId","payload":{"userId","password"}}
+login    -> {"service":"device","method":"loginReq","seq":<9 chars>,"srcAddr":userId,"deviceId":id,"payload":{"userId","password","timestamp"}}
            <- {"ack":{"code":200},"payload":{"ascNumber":N}}
-command  -> {"method":"setDevAttrReq","service":"device","ascNumber":N,
-             "attr":{"OnOff":0|1,"Dimming":0-100,"RGBW":int32,"CCT":kelvin}}
-state    <- {"payload":{"ascNumber":N,"attr":{...}}}
+command  -> {"method":"setDevAttrReq","service":"device","seq":<9 chars>,"deviceId":id,"password":pw,"payload":{"userId","password","ascNumber":N,
+             "attr":{"OnOff":0|1,"Dimming":0-100,"RGBW":int32,"CCT":kelvin}}}
+state    <- {"method":"getDevAttrResp"|"setDevAttrNotif","payload":{"attr":{...}}}
+
+- `payload.ascNumber` must be present; its value is not checked.
+- `seq` must be 9 characters; longer values corrupt the reply.
+- The bulb closes sockets idle for about 30 s. Send a `getDevAttrReq` every
+  ~10 s while connected (`KEEPALIVE_INTERVAL`).
+- The bulb sometimes drops a fresh login during rapid reconnects. `connect()`
+  retries; the daemon keeps one long-lived session per bulb.
 ```
 
-**Discovery**: UDP broadcast to `255.255.255.255:6666`
+**Discovery**: AES-encrypt the request with the static key `T54uednca587`
+(padded to 32 bytes) and send it **unicast** to each host in the local /24.
+Broadcast gets no reply from these bulbs. The reply carries `devId`, `ip`,
+`conMode` and `lanMode`. The cloud's `ipAddress` is the router, not the bulb.
 
 ```
 {"protocolVer":"2.0.0","service":"device","method":"devDiscoveryReq",
